@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#080d1b">
+<title>PROJECT BREAK</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;background:#080d1b;color:#eef4ff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;touch-action:none}
+#app{height:100%;display:flex;flex-direction:column;background:radial-gradient(ellipse at 50% 15%,#1a2c4a 0,#080d1b 65%)}
+header{height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;border-bottom:1px solid #243653;background:#0b1425}
+.logo{font-weight:900;letter-spacing:.16em;color:#bde8ff}.logo span{color:#ff6c83}
+#status{font-size:11px;color:#9fb4d2}
+#gameWrap{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px}
+canvas{display:block;width:min(100%,1100px);height:auto;max-height:100%;aspect-ratio:16/9;border:1px solid #324967;border-radius:12px;background:#101a2d;box-shadow:0 18px 70px #0009}
+#overlay{position:absolute;inset:8px;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.panel{pointer-events:auto;background:#0b1425ed;border:1px solid #456080;border-radius:16px;padding:22px;max-width:440px;width:min(92%,440px);box-shadow:0 20px 70px #000b;text-align:center}
+h1{margin:0 0 4px;font-size:clamp(26px,5vw,42px);letter-spacing:.12em}h1 b{color:#ff718b}
+.sub{color:#a9bdd8;font-size:13px;margin-bottom:18px}
+button{border:1px solid #6b91b8;background:linear-gradient(180deg,#244b70,#16304d);color:#fff;border-radius:10px;padding:11px 15px;font-weight:750;font-size:14px;cursor:pointer}
+button.primary{background:linear-gradient(180deg,#ff6684,#bd3158);border-color:#ff9aab;width:100%;font-size:16px;margin:5px 0}
+button:active{transform:translateY(1px);filter:brightness(1.2)}
+.small{font-size:11px;color:#92a8c5;line-height:1.6;margin-top:12px}
+#controls{height:140px;display:flex;justify-content:space-between;align-items:center;padding:8px max(12px,env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));gap:12px;background:#091222;border-top:1px solid #243653}
+.pad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,48px);gap:5px}
+.actions{display:grid;grid-template-columns:repeat(3,minmax(54px,70px));grid-template-rows:repeat(2,48px);gap:6px}
+.ctrl{border-radius:13px;background:#182b43;border:1px solid #46617e;color:#dff4ff;font-weight:800;font-size:12px;touch-action:none;user-select:none}
+.ctrl.active{background:#a93255;border-color:#ff8ca3}
+.pad .blank{visibility:hidden}
+.hint{font-size:10px;color:#7891b0;text-align:center;max-width:110px}
+@media(min-width:800px){#controls{height:84px;justify-content:center}.pad{display:none}.actions{grid-template-columns:repeat(6,80px);grid-template-rows:48px}.hint{max-width:220px}}
+@media(max-height:520px){header{height:36px}#controls{height:100px}.pad{grid-template-columns:repeat(3,40px);grid-template-rows:repeat(2,40px)}.actions{grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,40px)}}
+</style>
+</head>
+<body>
+<div id="app">
+<header><div class="logo">PROJECT <span>BREAK</span></div><div id="status">OFFLINE PROTOTYPE · BUILD 0.1</div></header>
+<div id="gameWrap">
+<canvas id="game" width="960" height="540" aria-label="PROJECT BREAK battle"></canvas>
+<div id="overlay"><div class="panel" id="menu">
+<h1>PROJECT <b>BREAK</b></h1><div class="sub">2D ONLINE ACTION DUEL — COMBAT PROTOTYPE</div>
+<button class="primary" id="start">CPUと対戦する</button>
+<button id="how">操作方法</button>
+<div class="small">現在は戦闘の手触りを確認するCPU対戦プロトタイプです。<br>オンライン対戦は別途サーバー接続が必要です。</div>
+</div></div>
+</div>
+<div id="controls">
+<div class="pad">
+<button class="ctrl blank"></button><button class="ctrl" data-key="jump">JUMP</button><button class="ctrl blank"></button>
+<button class="ctrl" data-key="left">◀</button><button class="ctrl" data-key="down">▼</button><button class="ctrl" data-key="right">▶</button>
+</div>
+<div class="hint">PC：A/D 移動・W ジャンプ<br>J 攻撃 / K ガード / L 回避</div>
+<div class="actions">
+<button class="ctrl" data-key="attack">ATTACK</button><button class="ctrl" data-key="heavy">HEAVY</button><button class="ctrl" data-key="guard">GUARD</button>
+<button class="ctrl" data-key="dodge">DODGE</button><button class="ctrl" data-key="skill">SKILL</button><button class="ctrl" data-key="break">BREAK</button>
+</div>
+</div>
+</div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d'),overlay=document.getElementById('overlay'),status=document.getElementById('status');
+const W=960,H=540,floor=435;
+let running=false,ended=false,frame=0,shake=0,flash=0,particles=[],floaters=[],keys={},touch={},last=0;
+const held=k=>!!(keys[k]||touch[k]);
+function fighter(x,color,accent,name,face){return {x,y:floor,hp:100,max:100,break:0,color,accent,name,face,vy:0,ground:true,dir:face,act:'idle',actT:0,attackCd:0,invuln:0,guard:false,stun:0,combo:0,comboT:0,walk:0}}
+let p1=fighter(300,'#43c7e8','#c8f8ff','PLAYER',1),p2=fighter(660,'#f05d7d','#ffe0e7','CPU',-1);
+function reset(){p1=fighter(300,'#43c7e8','#c8f8ff','PLAYER',1);p2=fighter(660,'#f05d7d','#ffe0e7','CPU',-1);frame=0;particles=[];floaters=[];ended=false;running=true;overlay.innerHTML='';status.textContent='CPU MATCH · FIRST TO ZERO HP';}
+function rect(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(x,y,w,h)}
+function rounded(x,y,w,h,r,col){ctx.fillStyle=col;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function text(t,x,y,size,col,align='left'){ctx.fillStyle=col;ctx.font=`800 ${size}px system-ui`;ctx.textAlign=align;ctx.fillText(t,x,y)}
+function drawBg(){
+ const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#101d34');g.addColorStop(.68,'#18243a');g.addColorStop(1,'#0a1323');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // distant structures
+ for(let i=0;i<12;i++){let x=i*92-20;rect(x,170+(i%3)*22,48,260,'#172a43');rect(x+8,190+(i%3)*22,3,170,'#294564')}
+ for(let y=100;y<440;y+=55){ctx.strokeStyle='#29405b55';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke()}
+ rect(0,floor,W,H-floor,'#101b2b');rect(0,floor,W,4,'#6bdcf0');
+ for(let i=0;i<20;i++){let x=i*55-(frame*.7%55);ctx.strokeStyle='#263e59';ctx.beginPath();ctx.moveTo(x,floor);ctx.lineTo(x-35,H);ctx.stroke()}
+ // neon accents
+ ctx.globalAlpha=.5;rect(60,130,120,3,'#42d8ef');rect(780,115,110,3,'#ff6686');ctx.globalAlpha=1;
+}
+function drawFighter(f){
+ ctx.save();ctx.translate(f.x,f.y);ctx.scale(f.dir,1);
+ const bob=f.ground?Math.sin(f.walk)*2:0;
+ // shadow
+ ctx.globalAlpha=.3;ctx.fillStyle='#000';ctx.beginPath();ctx.ellipse(0,0,34,8,0,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+ // legs
+ let stride=f.act==='walk'?Math.sin(f.walk)*9:0;
+ rounded(-15,-43+bob,12,43,5,'#17263c');rounded(5+stride,-43+bob,12,43,5,'#223a54');
+ // torso with layered anime armor
+ rounded(-21,-103+bob,42,61,12,f.color);rounded(-17,-99+bob,34,48,9,'#243b57');
+ rect(-17,-91+bob,34,5,f.accent); 
+ // scarf/cape
+ ctx.fillStyle=f.accent;ctx.beginPath();ctx.moveTo(-16,-98+bob);ctx.lineTo(-39,-78+bob+Math.sin(frame*.12)*5);ctx.lineTo(-29,-49+bob);ctx.lineTo(-7,-70+bob);ctx.fill();
+ // head
+ rounded(-16,-137+bob,32,35,10,'#f0c6ad');rounded(-18,-143+bob,36,16,8,f.color);rect(-16,-132+bob,32,5,'#17243a');rect(3,-130+bob,7,3,'#fff');
+ // arm and weapon
+ let armX=18,armY=-89+bob;
+ if(f.act==='attack'||f.act==='heavy'||f.act==='skill'){
+   let prog=1-f.actT/(f.act==='heavy'?28:f.act==='skill'?34:18);armX=22+Math.sin(prog*Math.PI)*34;armY=-91-Math.sin(prog*Math.PI)*24;
+ }
+ rounded(armX-3,armY,12,34,5,'#f0c6ad');
+ ctx.save();ctx.translate(armX+5,armY+20);ctx.rotate((f.act==='attack'?-.5:f.act==='heavy'?-1.1:-.3));rounded(-3,-37,7,55,3,'#b7d9e9');rounded(-7,-42,15,9,3,f.accent);ctx.restore();
+ // guard bubble
+ if(f.guard){ctx.strokeStyle='#8deeff';ctx.lineWidth=4;ctx.globalAlpha=.7;ctx.beginPath();ctx.arc(0,-88,43,-1.25,1.25);ctx.stroke();ctx.globalAlpha=1}
+ // hurt glow
+ if(f.invuln>0){ctx.globalAlpha=.35+Math.sin(frame)*.2;rounded(-25,-145,50,150,12,'#fff');ctx.globalAlpha=1}
+ ctx.restore();
+}
+function bar(x,y,w,h,val,col,label,align='left'){
+ rounded(x,y,w,h,7,'#26364e');rounded(x,y,w*Math.max(0,val),h,7,col);text(label,x,y-9,14,'#e9f4ff',align);
+}
+function drawHUD(){
+ bar(40,44,330,18,p1.hp/100,'#43c7e8','PLAYER 1');bar(590,44,330,18,p2.hp/100,'#f05d7d','CPU','right');
+ bar(40,78,220,8,p1.break/100,'#b18cff','BREAK');bar(700,78,220,8,p2.break/100,'#b18cff','BREAK','right');
+ rounded(420,28,120,48,12,'#0a1425cc');text('BREAK',480,47,12,'#9eb8d8','center');text(String(Math.max(0,99-Math.floor(frame/60))).padStart(2,'0'),480,67,22,'#fff','center');
+}
+function fx(x,y,color,n=10){for(let i=0;i<n;i++)particles.push({x,y,vx:(Math.random()-.5)*8,vy:(Math.random()-.7)*7,life:22+Math.random()*12,color,r:2+Math.random()*4})}
+function damage(f,amount,kind){if(f.invuln>0)return;let actual=f.guard?Math.max(1,Math.floor(amount*.18)):amount;f.hp=Math.max(0,f.hp-actual);f.invuln=kind==='break'?30:10;f.stun=f.guard?5:kind==='heavy'?18:10;shake=kind==='break'?14:7;fx(f.x,f.y-80,f.guard?'#8deeff':'#ffcb75',kind==='break'?28:14);floaters.push({x:f.x,y:f.y-145,n:'-'+actual,life:45,col:'#fff'});if(!f.guard)f.break=Math.min(100,f.break+actual*.8)}
+function attack(a,b,type){
+ if(a.attackCd>0||a.stun>0)return;
+ const cfg={attack:{cd:22,dmg:8,range:88,stun:12,break:12},heavy:{cd:48,dmg:17,range:105,stun:23,break:23},skill:{cd:75,dmg:22,range:145,stun:28,break:30}};
+ let q=cfg[type];a.attackCd=q.cd;a.act=type;a.actT=type==='heavy'?28:type==='skill'?34:18;
+ if(Math.abs(a.x-b.x)<q.range+24&&Math.sign(b.x-a.x)===a.dir){
+   if(b.guard&&type!=='skill'){damage(b,Math.ceil(q.dmg*.25),type);a.break=Math.min(100,a.break+9)}
+   else damage(b,q.dmg,type);
+   a.combo++;a.comboT=90;fx((a.x+b.x)/2,floor-95,type==='skill'?'#c6a1ff':a.accent,18);
+ }
+}
+function updateF(f,opp,isPlayer){
+ f.dir=opp.x>f.x?1:-1;
+ if(f.attackCd>0)f.attackCd--;if(f.invuln>0)f.invuln--;if(f.stun>0)f.stun--;if(f.actT>0)f.actT--;else if(['attack','heavy','skill','dodge'].includes(f.act))f.act='idle';
+ if(f.comboT>0)f.comboT--;else f.combo=0;
+ f.guard=isPlayer?held('guard'):false;
+ if(f.stun===0){
+  if(isPlayer){
+   let dx=(held('right')?1:0)-(held('left')?1:0);
+   if(dx){f.x+=dx*3.5;f.walk+=.18;f.act='walk'}else if(f.act==='walk')f.act='idle';
+   if(held('jump')&&f.ground){f.vy=-11.5;f.ground=false}
+   if(held('dodge')&&f.attackCd<=0){f.x+=f.dir*-2;f.invuln=16;f.act='dodge';f.actT=14;f.attackCd=32;fx(f.x,f.y-50,'#7beaff',8)}
+   if(held('attack'))attack(f,opp,'attack');
+   if(held('heavy'))attack(f,opp,'heavy');
+   if(held('skill'))attack(f,opp,'skill');
+   if(held('break')&&f.break>=100){f.break=0;attack(f,opp,'skill');f.act='skill';f.actT=45;f.attackCd=65; if(Math.abs(f.x-opp.x)<180)damage(opp,30,'break')}
+  }else{
+   let d=opp.x-f.x,dist=Math.abs(d);if(dist>95)f.x+=Math.sign(d)*1.8;
+   if(dist<115&&Math.random()<.035)f.guard=true;
+   if(dist<100&&Math.random()<.045)attack(f,opp,Math.random()<.65?'attack':'heavy');
+   if(dist<150&&Math.random()<.006)attack(f,opp,'skill');
+   if(f.hp<35&&Math.random()<.012)f.x-=Math.sign(d)*3;
+  }
+ }
+ f.vy+=.55;f.y+=f.vy;if(f.y>=floor){f.y=floor;f.vy=0;f.ground=true}
+ f.x=Math.max(70,Math.min(890,f.x));
+}
+function draw(){
+ ctx.save();if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.82}
+ drawBg();drawHUD();drawFighter(p1);drawFighter(p2);
+ particles.forEach(p=>{ctx.globalAlpha=Math.max(0,p.life/30);ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fill();ctx.globalAlpha=1});
+ floaters.forEach(p=>{ctx.globalAlpha=p.life/45;text(p.n,p.x,p.y,22,p.col,'center');ctx.globalAlpha=1});
+ ctx.restore();
+}
+function loop(t){let dt=Math.min(40,t-last);last=t;if(running&&!ended){frame++;update(p1,p2,true);update(p2,p1,false);if(frame>6000)finish('TIME UP');if(p1.hp<=0)finish('DEFEAT');if(p2.hp<=0)finish('VICTORY');}
+ particles.forEach(p=>{p.x+=p.vx;p.y+=p.vy;p.vy+=.15;p.life--});particles=particles.filter(p=>p.life>0);
+ floaters.forEach(p=>{p.y-=.8;p.life--});floaters=floaters.filter(p=>p.life>0);
+ draw();requestAnimationFrame(loop)}
+function finish(result){ended=true;running=false;status.textContent='MATCH FINISHED';overlay.innerHTML=`<div class="panel"><h1>${result==='VICTORY'?'VICTORY':'MATCH OVER'}</h1><div class="sub">${result==='VICTORY'?'見事な勝利！':'次はコンボと回避を使ってみよう。'}</div><button class="primary" id="again">もう一度対戦</button><button id="home">タイトルへ</button><div class="small">このプロトタイプはCPU戦です。オンライン対戦はサーバー版で実装します。</div></div>`;document.getElementById('again').onclick=reset;document.getElementById('home').onclick=showMenu}
+function showMenu(){running=false;overlay.innerHTML=`<div class="panel"><h1>PROJECT <b>BREAK</b></h1><div class="sub">2D ONLINE ACTION DUEL — COMBAT PROTOTYPE</div><button class="primary" id="start">CPUと対戦する</button><button id="how">操作方法</button><div class="small">戦闘の手触りを確認するプロトタイプです。</div></div>`;document.getElementById('start').onclick=reset;document.getElementById('how').onclick=how}
+function how(){overlay.innerHTML=`<div class="panel"><h2>操作方法</h2><div class="sub">A/D：移動　W：ジャンプ<br>J：弱攻撃　K：ガード　L：回避<br>U：スキル　O：BREAK（ゲージ100%）<br>スマホ：画面下のボタンを使用</div><button class="primary" id="back">戻る</button></div>`;document.getElementById('back').onclick=showMenu}
+document.getElementById('start').onclick=reset;document.getElementById('how').onclick=how;
+const map={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',KeyW:'jump',ArrowUp:'jump',KeyJ:'attack',KeyK:'guard',KeyL:'dodge',KeyU:'skill',KeyI:'heavy',KeyO:'break'};
+window.addEventListener('keydown',e=>{let k=map[e.code];if(k){keys[k]=true;e.preventDefault()}});window.addEventListener('keyup',e=>{let k=map[e.code];if(k)keys[k]=false});
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;const on=e=>{e.preventDefault();touch[k]=true;b.classList.add('active')},off=e=>{e.preventDefault();touch[k]=false;b.classList.remove('active')};b.addEventListener('pointerdown',on);['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,off))});
+requestAnimationFrame(loop);
+})();
+</script>
+</body></html>
